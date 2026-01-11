@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CCTV Control Center</title>
+  <style>
+    body {
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      margin: 0;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    header {
+      padding: 24px 32px;
+      background: #111827;
+      border-bottom: 1px solid #1f2937;
+    }
+    h1 {
+      margin: 0;
+      font-size: 24px;
+    }
+    main {
+      padding: 24px 32px;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      gap: 24px;
+    }
+    .card {
+      background: #111827;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.35);
+    }
+    label {
+      display: block;
+      font-size: 13px;
+      margin-bottom: 6px;
+      color: #94a3b8;
+    }
+    input {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #334155;
+      background: #0f172a;
+      color: #e2e8f0;
+      margin-bottom: 12px;
+    }
+    button {
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .primary {
+      background: #38bdf8;
+      color: #0f172a;
+    }
+    .ghost {
+      background: transparent;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+    }
+    .danger {
+      background: #f87171;
+      color: #0f172a;
+    }
+    .camera-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .camera {
+      border: 1px solid #1f2937;
+      border-radius: 12px;
+      padding: 16px;
+      background: #0b1220;
+    }
+    .camera h3 {
+      margin: 0 0 6px;
+      font-size: 18px;
+    }
+    .meta {
+      color: #94a3b8;
+      font-size: 13px;
+      margin-bottom: 12px;
+    }
+    .actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .recordings {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid #1f2937;
+    }
+    .recordings ul {
+      list-style: none;
+      padding-left: 0;
+      margin: 8px 0 0;
+    }
+    .recordings li {
+      margin-bottom: 6px;
+    }
+    .status {
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      margin-left: 6px;
+    }
+    .on {
+      background: #34d399;
+      color: #0f172a;
+    }
+    .off {
+      background: #64748b;
+      color: #0f172a;
+    }
+    .error {
+      color: #fca5a5;
+      font-size: 12px;
+      margin-top: 8px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>CCTV Control Center</h1>
+  </header>
+  <main>
+    <div class="grid">
+      <div class="card">
+        <h2>Add Camera</h2>
+        <label for="name">Camera name</label>
+        <input id="name" placeholder="Warehouse North" />
+        <label for="url">Stream URL</label>
+        <input id="url" placeholder="rtsp://user:pass@host:554/stream" />
+        <button class="primary" onclick="addCamera()">Save camera</button>
+      </div>
+      <div class="card">
+        <h2>Camera Fleet</h2>
+        <div id="cameras" class="camera-list"></div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    async function fetchJson(url, options = {}) {
+      const response = await fetch(url, {
+        headers: { "Content-Type": "application/json" },
+        ...options,
+      });
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(text || response.statusText);
+      }
+      return response.json();
+    }
+
+    async function loadCameras() {
+      const container = document.getElementById("cameras");
+      container.innerHTML = "Loading...";
+      try {
+        const cameras = await fetchJson("/api/cameras");
+        if (!cameras.length) {
+          container.innerHTML = "No cameras yet.";
+          return;
+        }
+        container.innerHTML = "";
+        cameras.forEach((camera) => container.appendChild(renderCamera(camera)));
+      } catch (error) {
+        container.innerHTML = `<div class="error">${error.message}</div>`;
+      }
+    }
+
+    function renderCamera(camera) {
+      const wrapper = document.createElement("div");
+      wrapper.className = "camera";
+      const statusLabel = camera.is_recording ? "Recording" : "Idle";
+      const statusClass = camera.is_recording ? "on" : "off";
+      wrapper.innerHTML = `
+        <h3>${camera.name}
+          <span class="status ${statusClass}">${statusLabel}</span>
+        </h3>
+        <div class="meta">${camera.stream_url}</div>
+        <div class="actions">
+          <button class="primary" data-action="start">Start recording</button>
+          <button class="ghost" data-action="stop">Stop recording</button>
+          <button class="ghost" data-action="recordings">Refresh recordings</button>
+          <button class="danger" data-action="delete">Delete camera</button>
+        </div>
+        <div class="recordings">
+          <strong>Recordings</strong>
+          <ul></ul>
+        </div>
+      `;
+      const list = wrapper.querySelector("ul");
+      const errorRow = document.createElement("div");
+      errorRow.className = "error";
+      wrapper.appendChild(errorRow);
+
+      wrapper.querySelector("[data-action='start']").onclick = async () => {
+        await fetchJson(`/api/cameras/${camera.camera_id}/start`, { method: "POST" });
+        loadCameras();
+      };
+      wrapper.querySelector("[data-action='stop']").onclick = async () => {
+        await fetchJson(`/api/cameras/${camera.camera_id}/stop`, { method: "POST" });
+        loadCameras();
+      };
+      wrapper.querySelector("[data-action='delete']").onclick = async () => {
+        await fetchJson(`/api/cameras/${camera.camera_id}`, { method: "DELETE" });
+        loadCameras();
+      };
+      wrapper.querySelector("[data-action='recordings']").onclick = async () => {
+        list.innerHTML = "Loading...";
+        const recordings = await fetchJson(`/api/cameras/${camera.camera_id}/recordings`);
+        list.innerHTML = recordings
+          .map(
+            (item) =>
+              `<li><a href="/api/cameras/${camera.camera_id}/recordings/${item}">${item}</a></li>`
+          )
+          .join("");
+      };
+
+      if (camera.last_error) {
+        errorRow.textContent = `Recorder error: ${camera.last_error}`;
+      }
+      return wrapper;
+    }
+
+    async function addCamera() {
+      const name = document.getElementById("name").value.trim();
+      const url = document.getElementById("url").value.trim();
+      if (!name || !url) {
+        alert("Please provide a name and stream URL.");
+        return;
+      }
+      await fetchJson("/api/cameras", {
+        method: "POST",
+        body: JSON.stringify({ name, stream_url: url }),
+      });
+      document.getElementById("name").value = "";
+      document.getElementById("url").value = "";
+      loadCameras();
+    }
+
+    loadCameras();
+  </script>
+</body>
+</html>
